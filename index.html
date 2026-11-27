@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>wysora</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root { --paper: #f3efe6; --ink: #1d1b17; --muted: #6f6a5e; --line: #d9d2c3; --accent: #2d2a6e; --card: #fbf9f4; }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #161512; --ink: #ece7db; --muted: #9a9485; --line: #33302a; --accent: #9b94ff; --card: #1e1d19; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font-family: "IBM Plex Sans", system-ui, sans-serif; padding: 0 20px; }
+    main { max-width: 640px; margin: 0 auto; padding: 48px 0 40px; }
+    h1 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-size: clamp(56px, 12vw, 96px); line-height: 0.9; margin: 0 0 12px; letter-spacing: -0.02em; }
+    .lead { color: var(--muted); font-size: 17px; line-height: 1.5; margin: 0 0 36px; }
+    .models { display: flex; gap: 8px; margin-bottom: 14px; }
+    .models button { flex: 1; padding: 12px 0; border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 10px; font: inherit; font-size: 15px; cursor: pointer; }
+    .models button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+    .chat { min-height: 220px; max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 20px; display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+    .empty { color: var(--muted); margin: auto; font-size: 15px; }
+    .msg { line-height: 1.55; font-size: 16px; white-space: pre-wrap; }
+    .msg.user { align-self: flex-end; background: var(--line); padding: 10px 14px; border-radius: 12px; max-width: 85%; }
+    .msg.bot { align-self: flex-start; max-width: 95%; }
+    .msg.bot small { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+    form { display: flex; gap: 8px; }
+    textarea { flex: 1; resize: none; min-height: 52px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
+    .send { padding: 0 22px; border: none; border-radius: 12px; background: var(--accent); color: var(--paper); font: inherit; font-size: 16px; cursor: pointer; }
+    .send:disabled { opacity: 0.4; cursor: default; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>wysora</h1>
+    <p class="lead">твой личный ии-помощник. выбери модель и напиши вопрос.</p>
+
+    <div class="models">
+      <button type="button" data-model="swift" aria-pressed="true">swift</button>
+      <button type="button" data-model="nova" aria-pressed="false">nova</button>
+      <button type="button" data-model="astra" aria-pressed="false">astra</button>
+    </div>
+
+    <div class="chat" id="chat">
+      <p class="empty" id="empty">напиши что-нибудь, и wysora ответит.</p>
+    </div>
+
+    <form id="form">
+      <textarea id="input" rows="1" placeholder="напиши сообщение..." aria-label="сообщение"></textarea>
+      <button class="send" id="send" type="submit" disabled>отправить</button>
+    </form>
+  </main>
+
+  <script>
+    const chat = document.getElementById("chat");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+    const history = [];
+    let currentModel = "swift";
+
+    document.querySelectorAll("[data-model]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentModel = btn.dataset.model;
+        document.querySelectorAll("[data-model]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      });
+    });
+
+    input.addEventListener("input", () => { sendBtn.disabled = input.value.trim() === ""; });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+    });
+
+    function addMessage(text, who, model) {
+      const empty = document.getElementById("empty");
+      if (empty) empty.remove();
+      const el = document.createElement("div");
+      el.className = "msg " + who;
+      if (who === "bot") {
+        const label = document.createElement("small");
+        label.textContent = "wysora · " + model;
+        el.appendChild(label);
+      }
+      const span = document.createElement("span");
+      span.className = "text";
+      span.textContent = text;
+      el.appendChild(span);
+      chat.appendChild(el);
+      chat.scrollTop = chat.scrollHeight;
+      return el;
+    }
+
+    async function askWysora(model, messages) {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, messages }),
+      });
+      if (!response.ok) throw new Error("request failed");
+      const data = await response.json();
+      return data.text;
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+
+      addMessage(text, "user");
+      input.value = "";
+      sendBtn.disabled = true;
+
+      const model = currentModel;
+      const thinking = addMessage("думает...", "bot", model);
+      history.push({ role: "user", content: text });
+
+      try {
+        const reply = await askWysora(model, history);
+        history.push({ role: "assistant", content: reply });
+        thinking.querySelector(".text").textContent = reply;
+      } catch (err) {
+        history.pop();
+        thinking.querySelector(".text").textContent = "не получилось ответить. попробуй ещё раз через минуту.";
+      }
+      chat.scrollTop = chat.scrollHeight;
+    });
+  </script>
+</body>
+</html>
